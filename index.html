@@ -1,0 +1,674 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>보이스박스 (VoiceBox) - 독립적 학급 익명 의견 수렴</title>
+    <!-- Tailwind CSS 로드 -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Pretendard & Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
+    <!-- Font Awesome 아이콘 -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        body {
+            font-family: 'Noto Sans KR', 'Inter', sans-serif;
+            background-color: #f8fafc;
+            color: #1e293b;
+        }
+        /* 블라인드 처리된 카드의 블러 효과 */
+        .blind-blur {
+            filter: blur(8px);
+            user-select: none;
+            pointer-events: none;
+        }
+        /* 부드러운 전환 애니메이션 */
+        .fade-in {
+            animation: fadeIn 0.4s ease-out forwards;
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+    <!-- 상단 내비게이션 바 -->
+    <header class="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-sm">
+        <div class="max-w-4xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
+            <div class="flex items-center space-x-2.5">
+                <div class="w-9 h-9 bg-indigo-600 rounded-xl flex items-center justify-center text-white shadow-md">
+                    <i class="fa-solid fa-shield-halved text-lg"></i>
+                </div>
+                <div>
+                    <h1 class="text-lg font-bold text-slate-900 tracking-tight">보이스박스 <span class="text-xs font-medium text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded-full ml-1">Beta</span></h1>
+                    <p class="text-[11px] text-slate-500 hidden sm:block">눈치 보지 않는 독립적 학급 의견 수렴</p>
+                </div>
+            </div>
+
+            <!-- 역할 전환 스위치 (데모 체험용: 학생 모드 <-> 진행자 모드) -->
+            <div class="flex items-center bg-slate-100 p-1 rounded-xl border border-slate-200">
+                <button id="btn-role-student" onclick="switchRole('student')" class="px-3 py-1.5 rounded-lg text-xs font-semibold transition-all bg-white text-indigo-600 shadow-sm">
+                    <i class="fa-solid fa-user-graduate mr-1"></i> 학생 화면
+                </button>
+                <button id="btn-role-host" onclick="switchRole('host')" class="px-3 py-1.5 rounded-lg text-xs font-semibold transition-all text-slate-600 hover:text-slate-900">
+                    <i class="fa-solid fa-chalkboard-user mr-1"></i> 진행자 관리
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- 알림 메시지 박스 (alert() 대체용 커스텀 토스트) -->
+    <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col space-y-2 pointer-events-none"></div>
+
+    <!-- 메인 컨텐츠 영역 -->
+    <main class="flex-grow max-w-4xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
+
+        <!-- 1. 현재 안건(주제) 배너 카드 -->
+        <section class="bg-gradient-to-r from-indigo-600 to-blue-600 rounded-2xl p-6 text-white shadow-lg relative overflow-hidden">
+            <div class="relative z-10">
+                <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+                    <span class="inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold bg-white/20 backdrop-blur-sm">
+                        <span class="w-2 h-2 rounded-full bg-emerald-400 mr-2 animate-pulse"></span>
+                        진행 중인 학급 안건
+                    </span>
+                    <span id="status-badge" class="text-xs font-medium bg-indigo-900/40 px-3 py-1 rounded-full border border-white/10">
+                        <i class="fa-solid fa-eye-slash mr-1"></i> 블라인드 수렴 중
+                    </span>
+                </div>
+                <h2 id="topic-title" class="text-xl sm:text-2xl font-bold mb-2 leading-snug">
+                    우리 반 체육대회 반티 디자인과 응원 구호, 어떤 방향이 좋을까요?
+                </h2>
+                <p id="topic-desc" class="text-indigo-100 text-sm sm:text-base leading-relaxed">
+                    친구들의 눈치를 보지 말고 본인의 진짜 생각을 자유롭게 적어주세요. 내가 의견을 제출하거나 진행자가 결과를 공개하기 전까지는 다른 친구의 글이 보이지 않습니다.
+                </p>
+            </div>
+            <!-- 배경 장식 아이콘 -->
+            <i class="fa-solid fa-comments text-white/10 text-8xl absolute -bottom-4 -right-4 transform -rotate-12"></i>
+        </section>
+
+        <!-- 2. 진행자 전용 컨트롤 패널 (진행자 모드일 때만 표시) -->
+        <section id="host-panel" class="hidden bg-white rounded-2xl p-6 border-2 border-indigo-100 shadow-sm fade-in space-y-5">
+            <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+                <h3 class="font-bold text-slate-800 flex items-center">
+                    <i class="fa-solid fa-sliders text-indigo-600 mr-2"></i> 진행자(교사/반장) 설정 패널
+                </h3>
+                <span class="text-xs text-slate-500">학급 코드: <strong class="text-indigo-600 font-mono text-sm">CLASS-2026</strong></span>
+            </div>
+
+            <!-- 새 주제 변경 폼 -->
+            <div class="space-y-3">
+                <label class="block text-sm font-semibold text-slate-700">새 회의 안건 설정하기</label>
+                <input type="text" id="input-new-topic" placeholder="예: 2학기 학급 1인 1역 개선 방안 제안" 
+                    class="w-full px-4 py-2.5 rounded-xl border border-slate-300 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-sm outline-none">
+                <textarea id="input-new-desc" rows="2" placeholder="안건에 대한 간단한 설명이나 안내사항을 입력하세요." 
+                    class="w-full px-4 py-2.5 rounded-xl border border-slate-300 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-sm outline-none"></textarea>
+                <div class="flex flex-wrap gap-2 justify-end">
+                    <button onclick="updateTopic()" class="px-4 py-2 bg-slate-800 hover:bg-slate-900 text-white text-sm font-medium rounded-xl transition">
+                        <i class="fa-solid fa-rotate mr-1"></i> 안건 변경 및 초기화
+                    </button>
+                </div>
+            </div>
+
+            <!-- 결과 공개 및 무작위 셔플 제어 -->
+            <div class="bg-slate-50 p-4 rounded-xl flex flex-col gap-4 border border-slate-200/80">
+                <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+                    <div>
+                        <h4 class="text-sm font-bold text-slate-800">1단계: 전체 의견 일괄 공개 제어</h4>
+                        <p class="text-xs text-slate-500 mt-0.5">의견 수렴이 끝나면 모든 학생에게 의견 내용을 무작위 순서로 공개합니다.</p>
+                    </div>
+                    <div class="flex items-center space-x-2 w-full sm:w-auto shrink-0">
+                        <button id="btn-toggle-reveal" onclick="toggleGlobalReveal()" class="w-full sm:w-auto px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold rounded-xl shadow-sm transition flex items-center justify-center">
+                            <i class="fa-solid fa-lock-open mr-1.5"></i> 전체 의견 공개하기
+                        </button>
+                    </div>
+                </div>
+
+                <div class="border-t border-slate-200/80 pt-3 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+                    <div>
+                        <h4 class="text-sm font-bold text-slate-800">2단계: 공감(투표) 수 일괄 공개 제어</h4>
+                        <p class="text-xs text-slate-500 mt-0.5">투표 편승(눈치 보기)을 막기 위해 숨겨진 득표수를 한 번에 공개합니다.</p>
+                    </div>
+                    <div class="flex items-center space-x-2 w-full sm:w-auto shrink-0">
+                        <button id="btn-toggle-votes" onclick="toggleVotesReveal()" class="w-full sm:w-auto px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold rounded-xl shadow-sm transition flex items-center justify-center">
+                            <i class="fa-solid fa-square-poll-vertical mr-1.5"></i> 공감(투표) 수 공개하기
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 3. 학생 의견 작성 영역 (독립적 사고 보장 구역) -->
+        <section id="student-input-section" class="bg-white rounded-2xl p-6 border border-slate-200 shadow-sm transition-all">
+            <div class="flex items-center justify-between mb-4">
+                <div class="flex items-center space-x-2">
+                    <span class="w-7 h-7 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center text-sm font-bold">
+                        <i class="fa-solid fa-pen-nib"></i>
+                    </span>
+                    <h3 class="font-bold text-slate-800">나의 독립 의견 작성</h3>
+                </div>
+                <span class="text-xs text-slate-400 flex items-center">
+                    <i class="fa-solid fa-user-secret mr-1 text-slate-500"></i> IP 및 작성자 정보 저장 안 됨
+                </span>
+            </div>
+
+            <!-- 이미 제출했을 때 보여줄 안내 상태 -->
+            <div id="submitted-notice" class="hidden bg-emerald-50 border border-emerald-200 rounded-xl p-4 mb-4 flex items-center justify-between">
+                <div class="flex items-center space-x-3">
+                    <i class="fa-solid fa-circle-check text-emerald-600 text-xl"></i>
+                    <div>
+                        <p class="text-sm font-bold text-emerald-900">의견이 안전하게 익명 제출되었습니다!</p>
+                        <p class="text-xs text-emerald-700">이제 아래에서 다른 친구들의 의견을 확인하고 긍정 스티커로 공감할 수 있습니다.</p>
+                    </div>
+                </div>
+                <button onclick="resetMySubmission()" class="text-xs text-emerald-700 underline hover:text-emerald-900 shrink-0 ml-2">
+                    추가 의견 쓰기
+                </button>
+            </div>
+
+            <!-- 입력 폼 -->
+            <form id="opinion-form" onsubmit="submitOpinion(event)" class="space-y-4">
+                <div>
+                    <textarea id="opinion-text" rows="3" maxlength="300" required
+                        placeholder="다른 친구의 생각에 휩쓸리지 않고, 오직 나만의 생각을 자유롭게 적어보세요. (최대 300자)"
+                        class="w-full p-4 rounded-xl border border-slate-300 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-sm sm:text-base outline-none resize-none transition"></textarea>
+                    <div class="flex justify-between items-center mt-1.5 text-xs text-slate-400">
+                        <span>* 비방이나 욕설 대신 건설적인 제안을 작성해 주세요.</span>
+                        <span id="char-count">0 / 300</span>
+                    </div>
+                </div>
+
+                <div class="flex flex-col sm:flex-row items-center justify-between gap-3 pt-1">
+                    <div class="flex items-center text-xs text-slate-500 bg-slate-50 px-3 py-2 rounded-lg w-full sm:w-auto">
+                        <i class="fa-solid fa-shield-cat text-indigo-500 mr-2 text-sm"></i>
+                        <span>제출 완료 후 다른 친구들의 의견이 잠금 해제됩니다.</span>
+                    </div>
+                    <button type="submit" class="w-full sm:w-auto px-6 py-3 bg-indigo-600 hover:bg-indigo-700 active:scale-[0.99] text-white font-semibold rounded-xl shadow-md hover:shadow-lg transition flex items-center justify-center">
+                        <i class="fa-solid fa-paper-plane mr-2"></i> 익명으로 의견 제출하기
+                    </button>
+                </div>
+            </form>
+        </section>
+
+        <!-- 4. 수합된 학급 의견 목록 영역 (블라인드 잠금 / 해제 상태 전환) -->
+        <section class="space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center space-x-2">
+                    <h3 class="text-lg font-bold text-slate-800">학급 의견 보드</h3>
+                    <span id="opinion-count-badge" class="bg-indigo-100 text-indigo-700 text-xs font-bold px-2.5 py-0.5 rounded-full">
+                        총 4개
+                    </span>
+                    <span id="vote-status-badge" class="bg-amber-100 text-amber-800 text-xs font-semibold px-2.5 py-0.5 rounded-full">
+                        <i class="fa-solid fa-lock mr-1"></i>투표 수 비공개 중
+                    </span>
+                </div>
+
+                <!-- 정렬 / 무작위 섞기 버튼 (공개 상태일 때만 활성화) -->
+                <div id="board-controls" class="hidden flex items-center space-x-2">
+                    <button onclick="shuffleOpinions()" class="text-xs bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 px-3 py-1.5 rounded-lg font-medium shadow-sm transition flex items-center">
+                        <i class="fa-solid fa-shuffle mr-1.5 text-indigo-500"></i> 순서 무작위 섞기
+                    </button>
+                </div>
+            </div>
+
+            <!-- 보드 컨테이너 -->
+            <div class="relative min-h-[260px]">
+                
+                <!-- 블라인드 잠금 오버레이 (학생이 아직 의견을 제출하지 않았고, 전체 공개도 아닐 때 표시) -->
+                <div id="blind-lock-overlay" class="absolute inset-0 z-20 bg-white/75 backdrop-blur-md rounded-2xl border-2 border-dashed border-indigo-200 flex flex-col items-center justify-center p-6 text-center">
+                    <div class="w-14 h-14 bg-indigo-100 text-indigo-600 rounded-2xl flex items-center justify-center text-2xl mb-4 shadow-inner">
+                        <i class="fa-solid fa-eye-slash"></i>
+                    </div>
+                    <h4 class="text-lg font-bold text-slate-900 mb-1.5">동조 현상 방지를 위해 의견이 가려져 있습니다</h4>
+                    <p class="text-sm text-slate-600 max-w-md mb-5 leading-relaxed">
+                        다른 친구들의 의견이나 반응에 영향을 받지 않고 독립적으로 생각할 수 있도록, <strong>본인의 의견을 먼저 제출해야</strong> 다른 의견들을 볼 수 있습니다.
+                    </p>
+                    <button onclick="focusInput()" class="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold rounded-xl shadow transition">
+                        <i class="fa-solid fa-arrow-up mr-1.5"></i> 내 의견 먼저 작성하러 가기
+                    </button>
+                </div>
+
+                <!-- 실제 의견 카드들이 렌더링되는 그리드 -->
+                <div id="opinions-grid" class="grid grid-cols-1 md:grid-cols-2 gap-4 transition-all duration-300">
+                    <!-- 자바스크립트로 카드 동적 생성 -->
+                </div>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- 하단 푸터 -->
+    <footer class="bg-white border-t border-slate-200 py-6 mt-12">
+        <div class="max-w-4xl mx-auto px-4 text-center text-xs text-slate-400 space-y-1">
+            <p class="font-medium text-slate-500">보이스박스 (VoiceBox) - 모든 학생의 평등한 발언권을 위한 블라인드 의견 수렴 시스템</p>
+            <p>본 프로그램은 심리적 안전감과 독립적 의사결정을 지원하기 위해 설계되었습니다.</p>
+        </div>
+    </footer>
+
+    <!-- 자바스크립트 로직 -->
+    <script>
+        // ==========================================
+        // 1. 애플리케이션 상태 (State) 관리
+        // ==========================================
+        let appState = {
+            role: 'student',          // 'student' | 'host'
+            hasStudentSubmitted: false, // 현재 학생이 의견을 제출했는지 여부
+            isGloballyRevealed: false,  // 진행자가 전체 의견 내용을 공개했는지 여부
+            isVotesRevealed: false,     // 진행자가 공감(투표) 수를 공개했는지 여부
+            topicTitle: "우리 반 체육대회 반티 디자인과 응원 구호, 어떤 방향이 좋을까요?",
+            topicDesc: "친구들의 눈치를 보지 말고 본인의 진짜 생각을 자유롭게 적어주세요. 내가 의견을 제출하거나 진행자가 결과를 공개하기 전까지는 다른 친구의 글이 보이지 않습니다.",
+            // 초기 샘플 데이터 (실제 학급 회의 느낌을 주기 위한 익명 의견들)
+            opinions: [
+                {
+                    id: 1,
+                    text: "반티는 너무 튀는 디자인보다는 체육대회 끝나고도 평소 체육 시간에 편하게 입을 수 있는 깔끔한 기능성 티셔츠였으면 좋겠습니다!",
+                    animalIcon: "fa-otter",
+                    colorClass: "bg-amber-100 text-amber-700",
+                    alias: "익명의 수달",
+                    reactions: { empathy: 4, goodIdea: 3 },
+                    userReacted: { empathy: false, goodIdea: false }
+                },
+                {
+                    id: 2,
+                    text: "응원 구호는 너무 길면 다 같이 외치기 어려우니까 짧고 임팩트 있게 2~3마디로 정하고, 동작을 하나 통일하면 멋있을 것 같아요.",
+                    animalIcon: "fa-hippo",
+                    colorClass: "bg-sky-100 text-sky-700",
+                    alias: "익명의 하마",
+                    reactions: { empathy: 2, goodIdea: 5 },
+                    userReacted: { empathy: false, goodIdea: false }
+                },
+                {
+                    id: 3,
+                    text: "반티 가격이 너무 비싸면 부담될 수 있으니 1만 5천 원 이하로 예산을 먼저 정해두고 후보를 고르면 좋겠습니다.",
+                    animalIcon: "fa-crow",
+                    colorClass: "bg-emerald-100 text-emerald-700",
+                    alias: "익명의 까마귀",
+                    reactions: { empathy: 6, goodIdea: 2 },
+                    userReacted: { empathy: false, goodIdea: false }
+                },
+                {
+                    id: 4,
+                    text: "우리 반 급훈이나 반 번호를 활용한 재치 있는 문구를 등 뒤에 작게 프린트하는 것도 의미 있을 것 같아요!",
+                    animalIcon: "fa-frog",
+                    colorClass: "bg-purple-100 text-purple-700",
+                    alias: "익명의 개구리",
+                    reactions: { empathy: 1, goodIdea: 4 },
+                    userReacted: { empathy: false, goodIdea: false }
+                }
+            ]
+        };
+
+        // 랜덤 익명 닉네임 생성용 풀 (추적 불가능한 일회성 동물 별칭)
+        const anonymousAnimals = [
+            { alias: "익명의 다람쥐", icon: "fa-squirrel", color: "bg-orange-100 text-orange-700" },
+            { alias: "익명의 펭귄", icon: "fa-penguin", color: "bg-blue-100 text-blue-700" },
+            { alias: "익명의 고양이", icon: "fa-cat", color: "bg-rose-100 text-rose-700" },
+            { alias: "익명의 강아지", icon: "fa-dog", color: "bg-teal-100 text-teal-700" },
+            { alias: "익명의 올빼미", icon: "fa-owl", color: "bg-indigo-100 text-indigo-700" },
+            { alias: "익명의 토끼", icon: "fa-rabbit", color: "bg-pink-100 text-pink-700" },
+            { alias: "익명의 거북이", icon: "fa-turtle", color: "bg-lime-100 text-lime-700" }
+        ];
+
+        // ==========================================
+        // 2. 초기화 및 이벤트 리스너
+        // ==========================================
+        document.addEventListener('DOMContentLoaded', () => {
+            // 글자 수 카운터 연결
+            const textarea = document.getElementById('opinion-text');
+            const charCount = document.getElementById('char-count');
+            textarea.addEventListener('input', () => {
+                charCount.textContent = `${textarea.value.length} / 300`;
+            });
+
+            // 초기 화면 렌더링
+            renderAll();
+        });
+
+        // ==========================================
+        // 3. 핵심 기능 함수들
+        // ==========================================
+
+        // 역할 전환 (학생 화면 <-> 진행자 관리)
+        function switchRole(newRole) {
+            appState.role = newRole;
+            
+            const btnStudent = document.getElementById('btn-role-student');
+            const btnHost = document.getElementById('btn-role-host');
+            const hostPanel = document.getElementById('host-panel');
+
+            if (newRole === 'student') {
+                btnStudent.className = "px-3 py-1.5 rounded-lg text-xs font-semibold transition-all bg-white text-indigo-600 shadow-sm";
+                btnHost.className = "px-3 py-1.5 rounded-lg text-xs font-semibold transition-all text-slate-600 hover:text-slate-900";
+                hostPanel.classList.add('hidden');
+            } else {
+                btnHost.className = "px-3 py-1.5 rounded-lg text-xs font-semibold transition-all bg-white text-indigo-600 shadow-sm";
+                btnStudent.className = "px-3 py-1.5 rounded-lg text-xs font-semibold transition-all text-slate-600 hover:text-slate-900";
+                hostPanel.classList.remove('hidden');
+            }
+            renderAll();
+        }
+
+        // 학생 의견 제출 처리
+        function submitOpinion(event) {
+            event.preventDefault();
+            const textarea = document.getElementById('opinion-text');
+            const content = textarea.value.trim();
+
+            if (!content) {
+                showToast("의견 내용을 입력해 주세요.", "warning");
+                return;
+            }
+
+            // 무작위 동물 별칭 배정 (개인 식별 불가)
+            const randomAnimal = anonymousAnimals[Math.floor(Math.random() * anonymousAnimals.length)];
+
+            const newOpinion = {
+                id: Date.now(),
+                text: content,
+                animalIcon: randomAnimal.icon,
+                colorClass: randomAnimal.color,
+                alias: randomAnimal.alias,
+                reactions: { empathy: 0, goodIdea: 0 },
+                userReacted: { empathy: false, goodIdea: false },
+                isMine: true
+            };
+
+            // 새 의견을 배열에 추가 후 무작위로 섞음 (제출 순서 유추 방지)
+            appState.opinions.push(newOpinion);
+            shuffleArray(appState.opinions);
+
+            // 상태 업데이트: 본인이 제출했으므로 블라인드 잠금 해제!
+            appState.hasStudentSubmitted = true;
+            textarea.value = "";
+            document.getElementById('char-count').textContent = "0 / 300";
+
+            showToast("의견이 익명으로 제출되었습니다! 이제 다른 의견들을 확인할 수 있습니다.", "success");
+            renderAll();
+        }
+
+        // 추가 의견 쓰기 모드 전환
+        function resetMySubmission() {
+            document.getElementById('opinion-form').classList.remove('hidden');
+            document.getElementById('submitted-notice').classList.add('hidden');
+            document.getElementById('opinion-text').focus();
+        }
+
+        // 진행자: 전체 결과 공개 토글
+        function toggleGlobalReveal() {
+            appState.isGloballyRevealed = !appState.isGloballyRevealed;
+            if (appState.isGloballyRevealed) {
+                shuffleArray(appState.opinions);
+                showToast("모든 학생에게 의견 보드가 공개되었습니다. (투표 수는 비공개 상태)", "success");
+            } else {
+                showToast("의견 보드가 다시 블라인드 상태로 전환되었습니다.", "info");
+            }
+            renderAll();
+        }
+
+        // 진행자: 공감(투표) 수 일괄 공개 토글
+        function toggleVotesReveal() {
+            appState.isVotesRevealed = !appState.isVotesRevealed;
+            if (appState.isVotesRevealed) {
+                // 투표 공개 시 전체 의견도 함께 볼 수 있도록 처리
+                appState.isGloballyRevealed = true;
+                showToast("모든 의견의 공감(투표) 수가 일괄 공개되었습니다!", "success");
+            } else {
+                showToast("공감(투표) 수가 다시 비공개로 전환되었습니다.", "info");
+            }
+            renderAll();
+        }
+
+        // 진행자: 새 안건 설정 및 보드 초기화
+        function updateTopic() {
+            const newTitle = document.getElementById('input-new-topic').value.trim();
+            const newDesc = document.getElementById('input-new-desc').value.trim();
+
+            if (!newTitle) {
+                showToast("새로운 회의 안건 제목을 입력해 주세요.", "warning");
+                return;
+            }
+
+            appState.topicTitle = newTitle;
+            appState.topicDesc = newDesc || "다른 친구의 의견에 휩쓸리지 않고 나만의 생각을 자유롭게 제안해 주세요.";
+            appState.opinions = [];
+            appState.hasStudentSubmitted = false;
+            appState.isGloballyRevealed = false;
+            appState.isVotesRevealed = false;
+
+            document.getElementById('input-new-topic').value = "";
+            document.getElementById('input-new-desc').value = "";
+
+            showToast("새로운 안건이 등록되었으며, 블라인드 수렴이 시작됩니다.", "success");
+            renderAll();
+        }
+
+        // 긍정 스티커 공감 토글 (비난/악성 댓글 원천 차단)
+        function toggleReaction(opinionId, type) {
+            // 투표 결과가 이미 공개된 후에는 추가 투표 방지 (선택적 잠금)
+            if (appState.isVotesRevealed && appState.role === 'student') {
+                showToast("투표가 마감되어 공감 수를 변경할 수 없습니다.", "warning");
+                return;
+            }
+
+            const opinion = appState.opinions.find(op => op.id === opinionId);
+            if (!opinion) return;
+
+            if (opinion.userReacted[type]) {
+                opinion.reactions[type]--;
+                opinion.userReacted[type] = false;
+            } else {
+                opinion.reactions[type]++;
+                opinion.userReacted[type] = true;
+                if (!appState.isVotesRevealed && appState.role === 'student') {
+                    showToast("익명 투표가 반영되었습니다. (득표수는 마감 후 공개됩니다)", "info");
+                }
+            }
+            renderOpinions();
+        }
+
+        // 순서 무작위 섞기 (발언자 순서 추측 방지)
+        function shuffleOpinions() {
+            shuffleArray(appState.opinions);
+            renderOpinions();
+            showToast("의견 카드의 배치를 무작위로 섞었습니다.", "info");
+        }
+
+        // Fisher-Yates 무작위 셔플 알고리즘
+        function shuffleArray(array) {
+            for (let i = array.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [array[i], array[j]] = [array[j], array[i]];
+            }
+        }
+
+        // 입력창으로 스크롤 및 포커스 이동
+        function focusInput() {
+            const inputSection = document.getElementById('student-input-section');
+            inputSection.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            setTimeout(() => {
+                document.getElementById('opinion-text').focus();
+            }, 400);
+        }
+
+        // ==========================================
+        // 4. UI 렌더링 함수들
+        // ==========================================
+        function renderAll() {
+            // 안건 텍스트 업데이트
+            document.getElementById('topic-title').textContent = appState.topicTitle;
+            document.getElementById('topic-desc').textContent = appState.topicDesc;
+
+            // 상태 배지 및 진행자 버튼 업데이트
+            const statusBadge = document.getElementById('status-badge');
+            const btnToggleReveal = document.getElementById('btn-toggle-reveal');
+            const btnToggleVotes = document.getElementById('btn-toggle-votes');
+            const voteStatusBadge = document.getElementById('vote-status-badge');
+            
+            if (appState.isGloballyRevealed) {
+                statusBadge.innerHTML = `<i class="fa-solid fa-eye mr-1"></i> 전체 의견 공개됨`;
+                statusBadge.className = "text-xs font-medium bg-emerald-500/30 text-emerald-100 px-3 py-1 rounded-full border border-emerald-300/30";
+                btnToggleReveal.innerHTML = `<i class="fa-solid fa-eye-slash mr-1.5"></i> 의견 다시 잠금하기`;
+                btnToggleReveal.className = "w-full sm:w-auto px-4 py-2.5 bg-slate-700 hover:bg-slate-800 text-white text-sm font-semibold rounded-xl shadow-sm transition flex items-center justify-center";
+            } else {
+                statusBadge.innerHTML = `<i class="fa-solid fa-eye-slash mr-1"></i> 블라인드 수렴 중`;
+                statusBadge.className = "text-xs font-medium bg-indigo-900/40 px-3 py-1 rounded-full border border-white/10";
+                btnToggleReveal.innerHTML = `<i class="fa-solid fa-lock-open mr-1.5"></i> 전체 의견 공개하기`;
+                btnToggleReveal.className = "w-full sm:w-auto px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold rounded-xl shadow-sm transition flex items-center justify-center";
+            }
+
+            if (appState.isVotesRevealed) {
+                btnToggleVotes.innerHTML = `<i class="fa-solid fa-lock mr-1.5"></i> 공감(투표) 수 다시 숨기기`;
+                btnToggleVotes.className = "w-full sm:w-auto px-4 py-2.5 bg-slate-700 hover:bg-slate-800 text-white text-sm font-semibold rounded-xl shadow-sm transition flex items-center justify-center";
+                voteStatusBadge.innerHTML = `<i class="fa-solid fa-square-poll-vertical mr-1"></i>투표 결과 공개됨`;
+                voteStatusBadge.className = "bg-emerald-100 text-emerald-800 text-xs font-semibold px-2.5 py-0.5 rounded-full";
+            } else {
+                btnToggleVotes.innerHTML = `<i class="fa-solid fa-square-poll-vertical mr-1.5"></i> 공감(투표) 수 공개하기`;
+                btnToggleVotes.className = "w-full sm:w-auto px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold rounded-xl shadow-sm transition flex items-center justify-center";
+                voteStatusBadge.innerHTML = `<i class="fa-solid fa-lock mr-1"></i>투표 수 비공개 중`;
+                voteStatusBadge.className = "bg-amber-100 text-amber-800 text-xs font-semibold px-2.5 py-0.5 rounded-full";
+            }
+
+            // 학생 입력 폼 상태 (제출 완료 시 안내 배너 표시)
+            const opinionForm = document.getElementById('opinion-form');
+            const submittedNotice = document.getElementById('submitted-notice');
+            if (appState.hasStudentSubmitted) {
+                opinionForm.classList.add('hidden');
+                submittedNotice.classList.remove('hidden');
+            } else {
+                opinionForm.classList.remove('hidden');
+                submittedNotice.classList.add('hidden');
+            }
+
+            // 블라인드 잠금 여부 결정:
+            // 진행자 모드이거나, 전체 공개 상태이거나, 학생 본인이 제출을 완료했을 때만 볼 수 있음
+            const canViewBoard = (appState.role === 'host') || appState.isGloballyRevealed || appState.hasStudentSubmitted;
+            const lockOverlay = document.getElementById('blind-lock-overlay');
+            const opinionsGrid = document.getElementById('opinions-grid');
+            const boardControls = document.getElementById('board-controls');
+
+            if (canViewBoard) {
+                lockOverlay.classList.add('hidden');
+                opinionsGrid.classList.remove('blind-blur');
+                boardControls.classList.remove('hidden');
+            } else {
+                lockOverlay.classList.remove('hidden');
+                opinionsGrid.classList.add('blind-blur');
+                boardControls.classList.add('hidden');
+            }
+
+            renderOpinions();
+        }
+
+        function renderOpinions() {
+            const grid = document.getElementById('opinions-grid');
+            const countBadge = document.getElementById('opinion-count-badge');
+            countBadge.textContent = `총 ${appState.opinions.length}개`;
+
+            if (appState.opinions.length === 0) {
+                grid.innerHTML = `
+                    <div class="col-span-full bg-white rounded-2xl p-10 text-center border border-slate-200">
+                        <i class="fa-regular fa-comment-dots text-4xl text-slate-300 mb-3"></i>
+                        <p class="text-slate-500 font-medium">아직 제출된 의견이 없습니다.</p>
+                        <p class="text-xs text-slate-400 mt-1">첫 번째 독립 의견을 작성해 보세요!</p>
+                    </div>
+                `;
+                return;
+            }
+
+            // 투표 수를 볼 수 있는지 여부: 진행자(관리자)이거나 전체 투표 공개 상태일 때만 숫자 표시
+            const canSeeVoteCounts = (appState.role === 'host') || appState.isVotesRevealed;
+
+            grid.innerHTML = appState.opinions.map(op => {
+                const totalVotes = op.reactions.empathy + op.reactions.goodIdea;
+                return `
+                <div class="bg-white rounded-2xl p-5 border ${op.isMine ? 'border-indigo-300 ring-2 ring-indigo-50' : 'border-slate-200'} shadow-sm hover:shadow-md transition flex flex-col justify-between fade-in">
+                    <div>
+                        <div class="flex items-center justify-between mb-3">
+                            <div class="flex items-center space-x-2">
+                                <span class="w-7 h-7 rounded-full ${op.colorClass} flex items-center justify-center text-xs">
+                                    <i class="fa-solid ${op.animalIcon}"></i>
+                                </span>
+                                <span class="text-xs font-bold text-slate-600">${op.alias}</span>
+                            </div>
+                            <div class="flex items-center space-x-1.5">
+                                ${canSeeVoteCounts ? `<span class="text-[11px] font-bold bg-slate-100 text-slate-700 px-2 py-0.5 rounded-md">합계 ${totalVotes}표</span>` : ''}
+                                ${op.isMine ? '<span class="text-[11px] font-semibold bg-indigo-50 text-indigo-600 px-2 py-0.5 rounded-md">내 의견</span>' : ''}
+                            </div>
+                        </div>
+                        <p class="text-slate-800 text-sm sm:text-base leading-relaxed whitespace-pre-line mb-4">${escapeHTML(op.text)}</p>
+                    </div>
+
+                    <!-- 긍정 기반 공감 스티커 버튼 (투표 중에는 득표수 비공개) -->
+                    <div class="pt-3 border-t border-slate-100 flex items-center space-x-2">
+                        <button onclick="toggleReaction(${op.id}, 'empathy')" 
+                            class="flex-1 py-1.5 px-3 rounded-xl text-xs font-semibold transition flex items-center justify-center space-x-1.5 border ${op.userReacted.empathy ? 'bg-rose-50 border-rose-200 text-rose-600' : 'bg-slate-50 hover:bg-slate-100 border-slate-200/70 text-slate-600'}">
+                            <i class="fa-${op.userReacted.empathy ? 'solid' : 'regular'} fa-heart ${op.userReacted.empathy ? 'text-rose-500' : ''}"></i>
+                            <span>공감해요</span>
+                            ${canSeeVoteCounts 
+                                ? `<span class="font-bold ml-0.5">${op.reactions.empathy}</span>` 
+                                : `<span class="text-[10px] bg-slate-200/80 text-slate-500 px-1.5 py-0.2 rounded ml-1" title="투표 마감 후 공개"><i class="fa-solid fa-lock text-[9px]"></i></span>`
+                            }
+                        </button>
+
+                        <button onclick="toggleReaction(${op.id}, 'goodIdea')" 
+                            class="flex-1 py-1.5 px-3 rounded-xl text-xs font-semibold transition flex items-center justify-center space-x-1.5 border ${op.userReacted.goodIdea ? 'bg-amber-50 border-amber-200 text-amber-700' : 'bg-slate-50 hover:bg-slate-100 border-slate-200/70 text-slate-600'}">
+                            <i class="fa-${op.userReacted.goodIdea ? 'solid' : 'regular'} fa-lightbulb ${op.userReacted.goodIdea ? 'text-amber-500' : ''}"></i>
+                            <span>좋은 생각이에요</span>
+                            ${canSeeVoteCounts 
+                                ? `<span class="font-bold ml-0.5">${op.reactions.goodIdea}</span>` 
+                                : `<span class="text-[10px] bg-slate-200/80 text-slate-500 px-1.5 py-0.2 rounded ml-1" title="투표 마감 후 공개"><i class="fa-solid fa-lock text-[9px]"></i></span>`
+                            }
+                        </button>
+                    </div>
+                </div>
+            `}).join('');
+        }
+
+        // XSS 방지용 HTML 이스케이프
+        function escapeHTML(str) {
+            return str.replace(/[&<>'"]/g, 
+                tag => ({
+                    '&': '&amp;',
+                    '<': '&lt;',
+                    '>': '&gt;',
+                    "'": '&#39;',
+                    '"': '&quot;'
+                }[tag])
+            );
+        }
+
+        // 커스텀 토스트 메시지 출력
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            
+            const colors = {
+                success: 'bg-emerald-600 text-white',
+                warning: 'bg-amber-500 text-white',
+                info: 'bg-slate-800 text-white'
+            };
+            const icons = {
+                success: 'fa-circle-check',
+                warning: 'fa-triangle-exclamation',
+                info: 'fa-circle-info'
+            };
+
+            toast.className = `${colors[type]} px-4 py-3 rounded-xl shadow-lg text-xs sm:text-sm font-medium flex items-center space-x-2.5 fade-in pointer-events-auto max-w-sm`;
+            toast.innerHTML = `
+                <i class="fa-solid ${icons[type]} text-base"></i>
+                <span>${message}</span>
+            `;
+
+            container.appendChild(toast);
+
+            setTimeout(() => {
+                toast.style.opacity = '0';
+                toast.style.transform = 'translateY(10px)';
+                toast.style.transition = 'all 0.3s ease';
+                setTimeout(() => toast.remove(), 300);
+            }, 3500);
+        }
+    </script>
+</body>
+</html>
